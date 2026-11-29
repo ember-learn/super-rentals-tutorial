@@ -6,20 +6,15 @@ on:
       - main
   schedule:
     - cron: '0 0 * * *'
-  workflow_dispatch:
-    inputs:
-      ember-source:
-        description: 'ember-source for the main channel: a full ember.js commit SHA or a tarball URL. Empty uses the latest build of main.'
-        required: false
-        type: string
+  workflow_dispatch: {}
 
 jobs:
   build:
     name: Build (${{ matrix.channel }}${{ matrix.all-deprecations && ', all deprecations' || '' }})
     runs-on: ubuntu-latest
-    # Deprecations that ember-source does not enable yet
-    # and unreleased ember-source builds must not block the deploy jobs.
-    continue-on-error: ${{ matrix.all-deprecations || matrix.channel == 'main' }}
+    # Deprecations that ember-source does not enable yet must not block
+    # the deploy jobs.
+    continue-on-error: ${{ matrix.all-deprecations }}
     env:
       CI: 'true'
       BUILD_NAME: ${{ matrix.channel }}${{ matrix.all-deprecations && ', all deprecations' || '' }}
@@ -27,9 +22,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The main channel is for debugging an ember-source build,
-        # so only manual runs build it.
-        channel: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["release", "beta", "alpha", "main"]' || '["release", "beta", "alpha"]') }}
+        channel:
+          - release
+          - beta
+          - alpha
         all-deprecations:
           - false
           - true
@@ -40,7 +36,7 @@ jobs:
           git config --global user.email "tomster@emberjs.com"
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
       - name: Set up Node
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
         with:
@@ -73,7 +69,7 @@ jobs:
         run: |
           if [[ "$EMBER_RELEASE_CHANNEL" == "beta" ]]; then
             pnpm install --save-dev ember-cli@beta @ember/app-blueprint@beta
-          elif [[ "$EMBER_RELEASE_CHANNEL" == "alpha" || "$EMBER_RELEASE_CHANNEL" == "main" ]]; then
+          elif [[ "$EMBER_RELEASE_CHANNEL" == "alpha" ]]; then
             pnpm install --save-dev ember-cli@alpha @ember/app-blueprint@alpha
           else
             pnpm install --save-dev ember-cli@latest
@@ -82,28 +78,6 @@ jobs:
           pnpm install
         env:
           EMBER_RELEASE_CHANNEL: ${{ matrix.channel }}
-      - name: Find the ember-source build of main
-        if: matrix.channel == 'main'
-        run: |
-          # ember.js CI uploads a build of every push to main
-          # to canary/shas/<sha>.tgz.
-          # canary.json points to the latest one.
-          if [[ "$EMBER_SOURCE_INPUT" =~ ^https?:// ]]; then
-            tarball="$EMBER_SOURCE_INPUT"
-          elif [[ "$EMBER_SOURCE_INPUT" =~ ^[0-9a-f]{40}$ ]]; then
-            tarball="https://s3.amazonaws.com/builds.emberjs.com/canary/shas/${EMBER_SOURCE_INPUT}.tgz"
-          elif [[ -z "$EMBER_SOURCE_INPUT" ]]; then
-            asset_path=$(curl --fail --silent --show-error https://s3.amazonaws.com/builds.emberjs.com/canary.json | jq --raw-output .assetPath)
-            tarball="https://s3.amazonaws.com/builds.emberjs.com${asset_path}"
-          else
-            echo "::error::The ember-source input must be a full commit SHA or a URL: $EMBER_SOURCE_INPUT"
-            exit 1
-          fi
-
-          curl --fail --silent --show-error --head "$tarball" > /dev/null
-          echo "EMBER_SOURCE_TARBALL=$tarball" >> "$GITHUB_ENV"
-        env:
-          EMBER_SOURCE_INPUT: ${{ inputs.ember-source }}
       - name: Lint (markdown source)
         run: pnpm lint:md:src
       - name: Lint (typescript)
