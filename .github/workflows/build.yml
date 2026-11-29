@@ -17,9 +17,9 @@ jobs:
   build:
     name: Build (${{ matrix.channel }}${{ matrix.all-deprecations && ', all deprecations' || '' }})
     runs-on: ubuntu-latest
-    # Deprecations that ember-source does not enable yet must not block
-    # the deploy jobs.
-    continue-on-error: ${{ matrix.all-deprecations }}
+    # Deprecations that ember-source does not enable yet
+    # and unreleased ember-source builds must not block the deploy jobs.
+    continue-on-error: ${{ matrix.all-deprecations || matrix.channel == 'main' }}
     env:
       CI: 'true'
       BUILD_NAME: ${{ matrix.channel }}${{ matrix.all-deprecations && ', all deprecations' || '' }}
@@ -27,11 +27,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        channel:
-          - release
-          - beta
-          - alpha
-          - main
+        # The main channel is for debugging an ember-source build,
+        # so only manual runs build it.
+        channel: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["release", "beta", "alpha", "main"]' || '["release", "beta", "alpha"]') }}
         all-deprecations:
           - false
           - true
