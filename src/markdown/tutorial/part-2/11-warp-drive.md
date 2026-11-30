@@ -108,14 +108,14 @@ git add app/services/store.js
 git add package.json
 ```
 
-## Sharing the Rental Category Logic
+## Sharing the Rental Category Type Logic
 
 Our routes also put each rental into one of two groups, Community or Standalone, based on its `category`. The server does not send this value, so it does not belong in our schema. Instead, let's move that logic into a plain function that any part of our app can import:
 
-```run:file:create lang=js cwd=super-rentals filename=app/utils/rental-category.js
+```run:file:create lang=js cwd=super-rentals filename=app/utils/rental-category-type.js
 const COMMUNITY_CATEGORIES = ['Condo', 'Townhouse', 'Apartment'];
 
-export function rentalCategory(rental) {
+export function rentalCategoryType(rental) {
   if (COMMUNITY_CATEGORIES.includes(rental.category)) {
     return 'Community';
   } else {
@@ -124,29 +124,29 @@ export function rentalCategory(rental) {
 }
 ```
 
-Our components can call this function in their templates. In Ember, a plain function works as a *[helper](../../../components/helper-functions/)*, so `{{rentalCategory @rental}}` calls `rentalCategory` with the rental and renders the result. Let's use it in both of our rental components:
+Our components can call this function in their templates. In Ember, a plain function works as a *[helper](../../../components/helper-functions/)*, so `{{rentalCategoryType @rental}}` calls `rentalCategoryType` with the rental and renders the result. Let's use it in both of our rental components:
 
 ```run:file:patch lang=gjs cwd=super-rentals filename=app/components/rental.gjs
 @@ -3,2 +3,3 @@ import Map from 'super-rentals/components/map';
  import { LinkTo } from '@ember/routing';
-+import { rentalCategory } from 'super-rentals/utils/rental-category';
++import { rentalCategoryType } from 'super-rentals/utils/rental-category-type';
  
 @@ -20,3 +21,3 @@ import { LinkTo } from '@ember/routing';
        <div class="detail type">
 -        <span>Type:</span> {{@rental.type}}
-+        <span>Type:</span> {{rentalCategory @rental}}
++        <span>Type:</span> {{rentalCategoryType @rental}}
        </div>
 ```
 
 ```run:file:patch lang=gjs cwd=super-rentals filename=app/components/rental/detailed.gjs
 @@ -4,2 +4,3 @@ import Map from 'super-rentals/components/map';
  import ShareButton from 'super-rentals/components/share-button';
-+import { rentalCategory } from 'super-rentals/utils/rental-category';
++import { rentalCategoryType } from 'super-rentals/utils/rental-category-type';
  
 @@ -31,3 +32,3 @@ import ShareButton from 'super-rentals/components/share-button';
        <div class="detail type">
 -        <span>Type:</span> {{@rental.type}} – {{@rental.category}}
-+        <span>Type:</span> {{rentalCategory @rental}} – {{@rental.category}}
++        <span>Type:</span> {{rentalCategoryType @rental}} – {{@rental.category}}
        </div>
 ```
 
@@ -170,32 +170,41 @@ The components now compute this value themselves, so the rental data in our comp
 
 So far, we haven't had a good place to write tests for this logic. Now that it lives in its own function, it is easy to test this behavior. Let's create a test file for it:
 
-```run:file:create lang=js cwd=super-rentals filename=tests/unit/utils/rental-category-test.js
-import { rentalCategory } from 'super-rentals/utils/rental-category';
+```run:file:create lang=js cwd=super-rentals filename=tests/unit/utils/rental-category-type-test.js
+import { rentalCategoryType } from 'super-rentals/utils/rental-category-type';
 import { module, test } from 'qunit';
 
-module('Unit | Utility | rental-category', function () {
+module('Unit | Utility | rental-category-type', function () {
   test('it groups rentals by their category', function (assert) {
-    assert.strictEqual(rentalCategory({ category: 'Estate' }), 'Standalone');
-    assert.strictEqual(rentalCategory({ category: 'Condo' }), 'Community');
-    assert.strictEqual(rentalCategory({ category: 'Townhouse' }), 'Community');
-    assert.strictEqual(rentalCategory({ category: 'Apartment' }), 'Community');
+    assert.strictEqual(
+      rentalCategoryType({ category: 'Estate' }),
+      'Standalone',
+    );
+    assert.strictEqual(rentalCategoryType({ category: 'Condo' }), 'Community');
+    assert.strictEqual(
+      rentalCategoryType({ category: 'Townhouse' }),
+      'Community',
+    );
+    assert.strictEqual(
+      rentalCategoryType({ category: 'Apartment' }),
+      'Community',
+    );
   });
 });
 ```
 
-This test is also known as a *[unit test](../../../testing/unit-testing-basics/)*. Unlike any of the other tests that we've written thus far, this test doesn't actually *render* anything. It calls our function with a few rentals and checks the result. Because `rentalCategory` is a plain function, the test does not need the store, or even a running app. Any object with a `category` works.
+This test is also known as a *[unit test](../../../testing/unit-testing-basics/)*. Unlike any of the other tests that we've written thus far, this test doesn't actually *render* anything. It calls our function with a few rentals and checks the result. Because `rentalCategoryType` is a plain function, the test does not need the store, or even a running app. Any object with a `category` works.
 
 Running the tests in the browser confirms that everything is working as intended:
 
 ```run:command hidden=true cwd=super-rentals
 pnpm test
-git add app/utils/rental-category.js
+git add app/utils/rental-category-type.js
 git add app/components/rental.gjs
 git add app/components/rental/detailed.gjs
 git add tests/integration/components/rental-test.gjs
 git add tests/integration/components/rental/detailed-test.gjs
-git add tests/unit/utils/rental-category-test.js
+git add tests/unit/utils/rental-category-type-test.js
 ```
 
 ```run:screenshot width=1024 height=1024 retina=true filename=pass-1.png alt="All the tests pass!"
