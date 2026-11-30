@@ -98,14 +98,24 @@ export default Store;
 
 The `useRecommendedStore` function creates a store class with the recommended defaults. The `cache` option tells the store how to cache the responses from our server, which use the [JSON:API](https://jsonapi.org/) format. The `schemas` option registers our rental schema.
 
+```run:server:stop
+npm start
+```
+
 ```run:command hidden=true cwd=super-rentals
 # @ember/app-blueprint before 7.5 (ember-cli/ember-app-blueprint#338) installs the legacy package.
 # Remove this line when the release channel is on 7.5.
+# The dev server is stopped, because it cannot load the app after a package is removed under it.
 if grep -q '"@warp-drive/legacy"' package.json; then pnpm remove @warp-drive/legacy; fi
 pnpm test
 git add app/schemas/rental.js
 git add app/services/store.js
 git add package.json
+git add pnpm-lock.yaml
+```
+
+```run:server:start hidden=true cwd=super-rentals expect="Local:   http://localhost:4200/"
+npm start
 ```
 
 ## Sharing the Rental Category Type Logic
