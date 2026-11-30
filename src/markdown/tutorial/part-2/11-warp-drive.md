@@ -4,7 +4,7 @@
 npm start
 ```
 
-In this chapter, we will work on removing some code duplication in our route handlers, by switching to using WarpDrive to manage our data. The end result looks exactly the same as before:
+In this chapter, we will work on removing some code duplication in our route handlers, by switching to use WarpDrive to manage our data. The end result looks exactly the same as before:
 
 ![The Super Rentals app by the end of the chapter](/images/tutorial/part-2/warp-drive/homepage@2x.png)
 
@@ -29,7 +29,7 @@ A while back, we added the `rental` route. If memory serves us well, we didn't d
 ```run:file:show lang=js cwd=super-rentals filename=app/routes/rental.js
 ```
 
-This duplication incurred a bit of *[technical debt][TODO: link to technical debt]* for us, making our code base harder to maintain in the long run. For example, if we wanted to change something about how our data-fetching logic worked, we'd have to change it in *both* the `index` and `rental` routes. If we changed things in one place, but forgot about the other spot, we could end up with really subtle bugs in our app! Yikes!
+This duplication incurred a bit of *[technical debt](https://en.wikipedia.org/wiki/Technical_debt)* for us, making our code base harder to maintain in the long run. For example, if we wanted to change something about how our data-fetching logic worked, we'd have to change it in *both* the `index` and `rental` routes. If we changed things in one place, but forgot about the other spot, we could end up with really subtle bugs in our app! Yikes!
 
 Chances are, as we keep working on this app, we will need to add more routes that fetch data from the server. Since all of our server's API endpoints follow the [JSON:API](https://jsonapi.org/) format, we'd have to keep copying this boilerplate for every single new route we add to the app!
 
@@ -305,7 +305,7 @@ Wow... that removed a lot of code! This is all possible thanks to the power of c
 
 ## The WarpDrive Store
 
-As mentioned above, WarpDrive provides a `store` service, which we can inject into our route using the `@service store;` declaration, making the WarpDrive store available as `this.store`. It provides the `request` method for making fetch requests using `RequestManager`. As its name implies: the `RequestManager` is request centric. Instead of answering questions about specific records or types of records, we ask it about the status of a specific request. To start a request, we call `store.request` with the request object from one of our builders. The server responds with a JSON:API document, and `content.data` holds the rental records that the store made from it, using our schema.
+As mentioned above, WarpDrive provides a `store` service, which we can inject into our route using the `@service store;` declaration, making the WarpDrive store available as `this.store`. It provides the `request` method for making fetch requests using `RequestManager`. As its name implies: the `RequestManager` is request-centric. Instead of answering questions about specific records or types of records, we ask it about the status of a specific request. To start a request, we call `store.request` with the request object from one of our builders. The server responds with a JSON:API document, and `content.data` holds the rental records that the store made from it, using our schema.
 
 WarpDrive can do many things, and in the default setup it provides caching. WarpDrive's store caches server responses, allowing instant access to previously fetched data. If the data is already cached, you don't need to wait for the server to respond again. If not, the store fetches it for you.
 
@@ -335,7 +335,7 @@ visit http://localhost:4200/rentals/grand-old-mansion?deterministic
 wait  .rental.detailed
 ```
 
-WarpDrive offers many, many features (like managing the *relationships* between different types of records) and there's a lot more we can learn about it. For example, *handlers* let you change every request in one place, such as adding an authentication header. We are just scratching the surface here. If you want to learn more about WarpDrive, check out the [WarpDrive guides](https://warp-drive.io/guides/)!
+WarpDrive offers many features (like managing the *relationships* between different types of records) and there's a lot more we can learn about it. For example, *handlers* let you change every request in one place, such as adding an authentication header. We are just scratching the surface here. If you want to learn more about WarpDrive, check out the [WarpDrive guides](https://warp-drive.io/guides/)!
 
 ```run:server:stop
 npm start
