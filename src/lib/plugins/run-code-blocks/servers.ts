@@ -65,6 +65,10 @@ export default class Servers {
     return server;
   }
 
+  started(): Server[] {
+    return Object.values(this.storage).map(s => s!).filter(s => s.isStarted);
+  }
+
   private async killAll(): Promise<Server[]> {
     let { storage } = this;
     this.storage = dict();

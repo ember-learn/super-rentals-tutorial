@@ -3,13 +3,67 @@ import { Code, Image } from 'mdast';
 import mkdirp from 'mkdirp';
 import { basename, extname, join, sep } from 'path';
 import { ScreenshotOptions, Viewport } from 'puppeteer';
-import { JSONObject, JSONValue, assert } from 'ts-std';
+import { JSONObject, JSONValue, Option, assert } from 'ts-std';
 import { promisify } from 'util';
 import { VFile } from 'vfile';
 import Options from '../options';
 import parseArgs, { ToBool, optional, required } from '../parse-args';
+import Servers from '../servers';
+import { restartServer } from './server/start';
 
 const exec = promisify(_exec);
+
+/**
+ * The slowest healthy screenshot in CI takes about 20 seconds, Chrome launch included.
+ */
+const NAVIGATION_TIMEOUT = 60000;
+const SERVER_HUNG_EXIT_CODE = 75;
+const MAX_SERVER_RESTARTS = 2;
+const SERVER_LOG_TAIL_LINES = 50;
+
+function tail(output: Option<string>): string {
+  if (!output) {
+    return '(No output)';
+  }
+
+  return output.split('\n').slice(-SERVER_LOG_TAIL_LINES).join('\n');
+}
+
+function isServerHung(error: unknown): error is Error & { stderr: string } {
+  return error instanceof Error && (error as { code?: unknown }).code === SERVER_HUNG_EXIT_CODE;
+}
+
+async function restartServers(servers: Servers, error: Error & { stderr: string }): Promise<void> {
+  console.log(`\n${error.stderr.trimEnd()}\n`);
+
+  for (let server of servers.started()) {
+    console.log(
+`Restarting server \`${server.id}\`. The last ${SERVER_LOG_TAIL_LINES} lines of its output:
+
+====== STDOUT ======
+
+${tail(server.stdout)}
+
+====== STDERR ======
+
+${tail(server.stderr)}
+
+====================
+`
+    );
+
+    await restartServer(server);
+  }
+}
+
+async function runScript(script: string): Promise<void> {
+  let p = exec(`node -`);
+
+  p.child.stdin!.write(script, 'utf8');
+  p.child.stdin!.end();
+
+  await p;
+}
 
 interface Args {
   filename: string;
@@ -57,10 +111,10 @@ function compile(steps: string, path: `${string}.png`, args: Args): string {
 
   let script = [
 `const puppeteer = require('puppeteer');
-const NAVIGATION_TIMEOUT = 180000;
+const NAVIGATION_TIMEOUT = ${NAVIGATION_TIMEOUT};
+const SERVER_HUNG_EXIT_CODE = ${SERVER_HUNG_EXIT_CODE};
 const MAX_NAVIGATION_RETRIES = 6;
 const RETRYABLE_NAVIGATION_ERRORS = [
-  'Navigation timeout',
   'net::ERR_CONNECTION_REFUSED',
   'net::ERR_CONNECTION_RESET',
   'net::ERR_ABORTED',
@@ -71,9 +125,49 @@ function retryDelay(attempt) {
   return Math.min(500 * Math.pow(2, attempt), 5000);
 }
 
+/**
+ * Requests that started but did not finish.
+ *
+ * When a navigation times out, these show which module the dev server never served.
+ */
+let pendingRequests = new Map();
+
+function trackRequests(page) {
+  pendingRequests = new Map();
+  page.on('request', request => pendingRequests.set(request, Date.now()));
+  page.on('requestfinished', request => pendingRequests.delete(request));
+  page.on('requestfailed', request => pendingRequests.delete(request));
+}
+
+/**
+ * A healthy page load takes seconds, so a navigation timeout means that the dev server stopped answering.
+ *
+ * A new page does not help with that, so exit with SERVER_HUNG_EXIT_CODE
+ * and let the caller restart the server.
+ */
+async function exitIfServerHung(error, browser, url) {
+  let message = error instanceof Error ? error.message : String(error);
+
+  if (!message.includes('Navigation timeout')) return;
+
+  let now = Date.now();
+  let lines = ['Navigation to ' + url + ' timed out after ' + NAVIGATION_TIMEOUT + 'ms.'];
+
+  lines.push('Requests without a finished response: ' + pendingRequests.size);
+
+  for (let [request, startedAt] of pendingRequests) {
+    lines.push('  ' + request.method() + ' ' + request.url() + ' (pending for ' + (now - startedAt) + 'ms)');
+  }
+
+  console.error(lines.join('\\n'));
+  await browser.close();
+  process.exit(SERVER_HUNG_EXIT_CODE);
+}
+
 async function main() {
   let browser = await puppeteer.launch();
   let page = await browser.newPage();
+  trackRequests(page);
   page.setDefaultNavigationTimeout(NAVIGATION_TIMEOUT);
   await page.setViewport(${js(viewport)});
 `
@@ -90,10 +184,15 @@ async function main() {
     switch (action) {
       case 'click':
         if (params[1] === 'true') {
-          script.push(`  await Promise.all([`);
-          script.push(`    page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 120000 }),`);
-          script.push(`    page.click(${js(params[0])})`);
-          script.push(`  ]);`);
+          script.push(`  try {`);
+          script.push(`    await Promise.all([`);
+          script.push(`      page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: NAVIGATION_TIMEOUT }),`);
+          script.push(`      page.click(${js(params[0])})`);
+          script.push(`    ]);`);
+          script.push(`  } catch (e) {`);
+          script.push(`    await exitIfServerHung(e, browser, page.url());`);
+          script.push(`    throw e;`);
+          script.push(`  }`);
         } else {
           script.push(`  await page.click(${js(params[0])});`);
         }
@@ -110,6 +209,7 @@ async function main() {
         script.push(`      await page.goto(${js(params[0])}, { waitUntil: 'domcontentloaded', timeout: NAVIGATION_TIMEOUT });`);
         script.push(`      break;`);
         script.push(`    } catch (e) {`);
+        script.push(`      await exitIfServerHung(e, browser, ${js(params[0])});`);
         script.push(`      let message = e instanceof Error ? e.message : String(e);`);
         script.push(`      let shouldRetry = RETRYABLE_NAVIGATION_ERRORS.some(pattern => message.includes(pattern));`);
         script.push(`      if (_attempt === MAX_NAVIGATION_RETRIES - 1 || !shouldRetry) throw e;`);
@@ -120,6 +220,7 @@ async function main() {
         script.push(`        if (!closeMessage.includes('Target closed')) throw closeError;`);
         script.push(`      }`);
         script.push(`      page = await browser.newPage();`);
+        script.push(`      trackRequests(page);`);
         script.push(`      page.setDefaultNavigationTimeout(NAVIGATION_TIMEOUT);`);
         script.push(`      await page.setViewport(${js(viewport)});`);
         script.push(`      await new Promise(r => setTimeout(r, retryDelay(_attempt)));`);
@@ -195,7 +296,7 @@ main().catch(error => {
   return script.join('\n');
 }
 
-export default async function screenshot(node: Code, options: Options, vfile: VFile): Promise<Image> {
+export default async function screenshot(node: Code, options: Options, vfile: VFile, servers: Option<Servers>): Promise<Image> {
   let args = parseArgs<Args>(node, [
     required('filename', String),
     required('alt', String),
@@ -229,12 +330,18 @@ export default async function screenshot(node: Code, options: Options, vfile: VF
   console.log(`\nGenerating screenshot: ${path}\n`)
   console.log(`$ node -\n${script.trimRight()}`);
 
-  let p = exec(`node -`);
+  for (let restarts = 0; ; restarts++) {
+    try {
+      await runScript(script);
+      break;
+    } catch (e) {
+      if (!isServerHung(e) || !servers || restarts === MAX_SERVER_RESTARTS) {
+        throw e;
+      }
 
-  p.child.stdin!.write(script, 'utf8');
-  p.child.stdin!.end();
-
-  await p;
+      await restartServers(servers, e);
+    }
+  }
 
   let src = `/images/${dirs.join('/')}/${filename}`;
   let { alt } = args;

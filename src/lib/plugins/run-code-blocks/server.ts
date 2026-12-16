@@ -17,6 +17,8 @@ export default class Server {
   private promise: Option<Promise<void>> = null;
   private _stdout: string[] = [];
   private _stderr: string[] = [];
+  private _expect: Option<string> = null;
+  private _timeout: Option<number> = null;
 
   constructor(
     readonly id: string,
@@ -28,6 +30,18 @@ export default class Server {
 
   get pid(): null | number | undefined {
     return this.process && this.process.pid;
+  }
+
+  get isStarted(): boolean {
+    return this.status === Status.Started;
+  }
+
+  /**
+   * The `expect` and `timeout` of the last `start()`,
+   * so that a restart waits for the same ready signal.
+   */
+  get startArgs(): { expect: Option<string>, timeout: Option<number> } {
+    return { expect: this._expect, timeout: this._timeout };
   }
 
   get stdout(): Option<string> {
@@ -58,6 +72,8 @@ export default class Server {
     this.status = Status.Starting;
     this._stdout = [];
     this._stderr = [];
+    this._expect = expect;
+    this._timeout = timeout;
 
     let { id, cmd, cwd } = this;
 
@@ -70,6 +86,7 @@ export default class Server {
 
     return new Promise<Option<string>>((resolveStart, rejectStart) => {
       let settled = false;
+      let timer: Option<NodeJS.Timeout> = null;
 
       let didComplete: Option<() => void> = null;
       let didFail: Option<(error: Error) => void> = null;
@@ -81,6 +98,7 @@ export default class Server {
         assert(!settled, 'cannot resolve, already settled');
 
         settled = true;
+        clearTimeout(timer ?? undefined);
 
         this.status = Status.Started;
         this.promise = new Promise((resolveStop, rejectStop) => {
@@ -110,6 +128,7 @@ export default class Server {
         assert(!settled, 'cannot resolve, already settled');
 
         settled = true;
+        clearTimeout(timer ?? undefined);
 
         this.status = Status.Stopped;
         this.process = null;
@@ -175,7 +194,7 @@ ${this.stderr || '(No output)'}
       });
 
       if (timeout) {
-        setTimeout(() => {
+        timer = setTimeout(() => {
           assert(this.process === process, `this.process was reassigned`);
 
           if (this.status === Status.Starting) {

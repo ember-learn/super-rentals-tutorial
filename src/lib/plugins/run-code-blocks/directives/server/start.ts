@@ -5,9 +5,11 @@ import { Option, assert } from 'ts-std';
 import { parseCommand } from '../../commands';
 import Options from '../../options';
 import parseArgs, { ToBool, optional } from '../../parse-args';
+import Server from '../../server';
 import Servers from '../../servers';
 
 const DEFAULT_READY_TIMEOUT = 30000;
+const RESTART_TIMEOUT = 120000;
 const READY_RETRY_INTERVAL = 500;
 
 interface Args {
@@ -83,6 +85,51 @@ async function waitForServerReady(url: string, timeout: number): Promise<void> {
   throw new Error(`Timed out while waiting for ${url} to accept connections after ${timeout}ms.${details}`);
 }
 
+async function waitForAcceptedConnections(server: Server, expect: Option<string> | undefined, timeout: Option<number> | undefined): Promise<void> {
+  let readyURL = extractURL(expect);
+
+  if (!readyURL) {
+    return;
+  }
+
+  try {
+    await waitForServerReady(readyURL, timeout || DEFAULT_READY_TIMEOUT);
+  } catch (e) {
+    await server.kill();
+
+    let message = (e instanceof Error) ? e.message : String(e);
+
+    throw new Error(
+`${message}
+
+====== STDOUT ======
+
+${server.stdout || '(No output)'}
+
+====== STDERR ======
+
+${server.stderr || '(No output)'}
+
+====================
+`
+    );
+  }
+}
+
+/**
+ * Kills the server and starts it again with the same command.
+ *
+ * A server that started without a `timeout` gets RESTART_TIMEOUT,
+ * because a restart that never sees the ready line must fail the build, not wait forever.
+ */
+export async function restartServer(server: Server): Promise<void> {
+  let { expect, timeout } = server.startArgs;
+
+  await server.kill();
+  await server.start(expect, timeout || RESTART_TIMEOUT);
+  await waitForAcceptedConnections(server, expect, timeout);
+}
+
 export default async function startServer(node: Code, options: Options, servers: Servers): Promise<Option<Code>> {
   let args = parseArgs<Args>(node, [
     optional('id', String),
@@ -140,34 +187,7 @@ export default async function startServer(node: Code, options: Options, servers:
 
   let stdout = await server.start(args.expect, args.timeout);
 
-  let readyURL = extractURL(args.expect);
-
-  if (readyURL) {
-    let timeout = args.timeout || DEFAULT_READY_TIMEOUT;
-
-    try {
-      await waitForServerReady(readyURL, timeout);
-    } catch (e) {
-      await server.kill();
-
-      let message = (e instanceof Error) ? e.message : String(e);
-
-      throw new Error(
-`${message}
-
-====== STDOUT ======
-
-${server.stdout || '(No output)'}
-
-====== STDERR ======
-
-${server.stderr || '(No output)'}
-
-====================
-`
-      );
-    }
-  }
+  await waitForAcceptedConnections(server, args.expect, args.timeout);
 
   if (args.captureOutput && stdout) {
     output.push(stdout);

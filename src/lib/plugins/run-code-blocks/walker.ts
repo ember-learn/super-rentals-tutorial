@@ -76,7 +76,7 @@ export default class Walker extends BaseWalker<Options> {
           return pause(node, options, this.file);
 
       case 'run:screenshot':
-          return screenshot(node, options, this.file);
+          return screenshot(node, options, this.file, this.servers);
 
       case 'run:server:start':
           assert(this.servers !== null, 'servers must not be null');
