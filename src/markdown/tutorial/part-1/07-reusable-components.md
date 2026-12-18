@@ -145,10 +145,11 @@ Let's write some initial tests to make sure the component renders correctly:
 ```
 
 ```run:file:patch hidden=true lang=js cwd=super-rentals filename=testem.cjs
-@@ -15,5 +15,4 @@
+@@ -15,5 +15,5 @@
            '--headless',
            '--disable-dev-shm-usage',
 -          '--disable-software-rasterizer',
++          '--enable-unsafe-swiftshader',
            '--mute-audio',
            '--remote-debugging-port=0',
 ```
