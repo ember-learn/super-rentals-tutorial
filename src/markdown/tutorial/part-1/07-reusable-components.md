@@ -144,12 +144,14 @@ Let's write some initial tests to make sure the component renders correctly:
  });
 ```
 
-```run:file:patch hidden=true lang=js cwd=super-rentals filename=testem.cjs
+MapLibre draws the map with WebGL2. Our tests run in headless Chrome, which does not turn on WebGL2 by default. Without it, the test fails with "WebGL2 is required to display this map". We fix that in `testem.cjs`, the file that tells our test runner how to start Chrome. We remove the flag that turns off software rendering, and we tell Chrome to draw WebGL with SwiftShader, its built-in software renderer:
+
+```run:file:patch lang=js cwd=super-rentals filename=testem.cjs
 @@ -15,5 +15,5 @@
            '--headless',
            '--disable-dev-shm-usage',
 -          '--disable-software-rasterizer',
-+          '--enable-unsafe-swiftshader',
++          '--use-angle=swiftshader',
            '--mute-audio',
            '--remote-debugging-port=0',
 ```
