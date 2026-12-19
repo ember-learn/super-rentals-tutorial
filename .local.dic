@@ -44,3 +44,7 @@ autotracking
 untrusted
 teardown
 schemas
+WebGL
+WebGL2
+SwiftShader
+renderer
